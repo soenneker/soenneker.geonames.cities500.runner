@@ -48,6 +48,7 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
 
         var totalRows = 0;
         var writtenRows = 0;
+        char[] output = new char[128];
 
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
@@ -56,11 +57,11 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
 
             totalRows++;
 
-            string? output = FormatUsRow(line);
-            if (output is null)
+            int length = FormatUsRow(line, ref output);
+            if (length == 0)
                 continue;
 
-            await writer.WriteLineAsync(output);
+            await writer.WriteLineAsync(output.AsMemory(0, length));
             writtenRows++;
         }
 
@@ -70,15 +71,20 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
         return resultFilePath;
     }
 
-    private static string? FormatUsRow(string line)
+    private static int FormatUsRow(string line, ref char[] output)
     {
         Span<Range> columns = stackalloc Range[12];
         ReadOnlySpan<char> span = line;
         int count = span.Split(columns, '\t');
         if (count < 11 || !span[columns[8]].SequenceEqual(_usCountryCode))
-            return null;
+            return 0;
 
-        return $"{span[columns[1]]}\t{span[columns[10]]}\t{span[columns[4]]}\t{span[columns[5]]}";
+        // Every selected field and separator is already part of this row.
+        if (output.Length < line.Length)
+            output = new char[line.Length];
+        if (!output.AsSpan().TryWrite($"{span[columns[1]]}\t{span[columns[10]]}\t{span[columns[4]]}\t{span[columns[5]]}", out int written))
+            throw new InvalidDataException("Unable to format a GeoNames city row.");
+
+        return written;
     }
-
 }
